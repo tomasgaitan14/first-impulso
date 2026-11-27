@@ -19,7 +19,7 @@ type FormValues = z.infer<typeof schema>
 
 export function Settings() {
   const { settings, loading, savePrice } = useSettings()
-  const { signOut, user } = useAuth()
+  const { signOut } = useAuth()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -99,7 +99,7 @@ export function Settings() {
         {/* Cuenta */}
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-5">
           <h2 className="text-sm font-semibold text-zinc-300 mb-1">Cuenta</h2>
-          <p className="text-xs text-zinc-600 mb-4">{user?.email}</p>
+          <p className="text-xs text-zinc-600 mb-4">Sesión activa con Google</p>
           <Button variant="danger" onClick={signOut} className="w-full">
             Cerrar sesión
           </Button>

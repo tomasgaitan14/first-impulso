@@ -1,75 +1,101 @@
-import { supabase } from '../lib/supabase'
+import { getRows, appendRow, deleteRow } from '../lib/sheets'
 import type { Payment } from '../types'
 
-export async function getPaymentsByClient(clientId: string): Promise<Payment[]> {
-  const { data, error } = await supabase
-    .from('payments')
-    .select('*')
-    .eq('client_id', clientId)
-    .order('year', { ascending: false })
-    .order('month', { ascending: false })
-  if (error) throw error
-  return data
+const SHEET = 'payments'
+
+function toPayment(row: Record<string, string>): Payment {
+  return {
+    id: row.id,
+    client_id: row.client_id,
+    plan_type: row.plan_type as Payment['plan_type'],
+    personal_plan_id: row.personal_plan_id || null,
+    month: Number(row.month),
+    year: Number(row.year),
+    amount: Number(row.amount),
+    payment_method: row.payment_method as Payment['payment_method'],
+    paid_at: row.paid_at,
+    notes: row.notes || null,
+  }
 }
 
-export async function createPayment(payment: Omit<Payment, 'id' | 'paid_at' | 'client' | 'personal_plan'>): Promise<Payment> {
-  const { data, error } = await supabase
-    .from('payments')
-    .insert(payment)
-    .select()
-    .single()
-  if (error) throw error
-  return data
+function toRow(payment: Payment): string[] {
+  return [
+    payment.id,
+    payment.client_id,
+    payment.plan_type,
+    payment.personal_plan_id ?? '',
+    String(payment.month),
+    String(payment.year),
+    String(payment.amount),
+    payment.payment_method,
+    payment.paid_at,
+    payment.notes ?? '',
+  ]
+}
+
+export async function getPaymentsByClient(clientId: string): Promise<Payment[]> {
+  const rows = await getRows(SHEET)
+  return rows
+    .filter((r) => r.client_id === clientId)
+    .map(toPayment)
+    .sort((a, b) => b.year - a.year || b.month - a.month)
+}
+
+export async function createPayment(
+  payment: Omit<Payment, 'id' | 'paid_at' | 'client' | 'personal_plan'>
+): Promise<Payment> {
+  const newPayment: Payment = {
+    ...payment,
+    id: crypto.randomUUID(),
+    paid_at: new Date().toISOString(),
+  }
+  await appendRow(SHEET, toRow(newPayment))
+  return newPayment
 }
 
 export async function getPaymentsForMonth(month: number, year: number): Promise<Payment[]> {
-  const { data, error } = await supabase
-    .from('payments')
-    .select('*, client:clients(name)')
-    .eq('month', month)
-    .eq('year', year)
-  if (error) throw error
-  return data
+  const rows = await getRows(SHEET)
+  return rows
+    .filter((r) => Number(r.month) === month && Number(r.year) === year)
+    .map(toPayment)
 }
 
-export async function clientPaidMonth(clientId: string, month: number, year: number): Promise<boolean> {
-  const { count, error } = await supabase
-    .from('payments')
-    .select('*', { count: 'exact', head: true })
-    .eq('client_id', clientId)
-    .eq('month', month)
-    .eq('year', year)
-    .eq('plan_type', 'monthly')
-  if (error) throw error
-  return (count ?? 0) > 0
-}
-
-export async function getMonthlyRevenueLast3(): Promise<{ month: number; year: number; total: number }[]> {
-  const now = new Date()
-  const months: { month: number; year: number }[] = []
-
-  for (let i = 2; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    months.push({ month: d.getMonth() + 1, year: d.getFullYear() })
-  }
-
-  const results = await Promise.all(
-    months.map(async ({ month, year }) => {
-      const { data, error } = await supabase
-        .from('payments')
-        .select('amount')
-        .eq('month', month)
-        .eq('year', year)
-      if (error) throw error
-      const total = (data ?? []).reduce((sum, p) => sum + Number(p.amount), 0)
-      return { month, year, total }
-    })
+export async function clientPaidMonth(
+  clientId: string,
+  month: number,
+  year: number
+): Promise<boolean> {
+  const rows = await getRows(SHEET)
+  return rows.some(
+    (r) =>
+      r.client_id === clientId &&
+      Number(r.month) === month &&
+      Number(r.year) === year &&
+      r.plan_type === 'monthly'
   )
+}
 
-  return results
+export async function getMonthlyRevenueLast3(): Promise<
+  { month: number; year: number; total: number }[]
+> {
+  const now = new Date()
+  const months = Array.from({ length: 3 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (2 - i), 1)
+    return { month: d.getMonth() + 1, year: d.getFullYear() }
+  })
+
+  const rows = await getRows(SHEET)
+  return months.map(({ month, year }) => {
+    const total = rows
+      .filter((r) => Number(r.month) === month && Number(r.year) === year)
+      .reduce((sum, r) => sum + Number(r.amount), 0)
+    return { month, year, total }
+  })
 }
 
 export async function deletePayment(id: string): Promise<void> {
-  const { error } = await supabase.from('payments').delete().eq('id', id)
-  if (error) throw error
+  const rows = await getRows(SHEET)
+  const row = rows.find((r) => r.id === id)
+  if (!row) throw new Error(`Pago ${id} no encontrado`)
+  await deleteRow(SHEET, row._rowIndex)
 }
