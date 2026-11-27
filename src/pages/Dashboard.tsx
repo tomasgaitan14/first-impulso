@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Users, Warning, CheckCircle, Cake, type Icon as PhosphorIcon } from '@phosphor-icons/react'
 import { useClients } from '../hooks/useClients'
@@ -6,6 +7,7 @@ import { Skeleton } from '../components/ui/Skeleton'
 import { formatMonthYear, formatCurrency } from '../utils/format'
 import { getCurrentMonthYear } from '../utils/moroso'
 import { useSettings } from '../hooks/useSettings'
+import { checkAndNotify } from '../lib/notifications'
 
 function StatCard({ icon: Icon, label, value, color }: {
   icon: PhosphorIcon
@@ -35,6 +37,10 @@ export function Dashboard() {
   const { clients, loading, activeCount, paidCount, morosos, todayBirthdays } = useClients()
   const { settings } = useSettings()
   const { month, year } = getCurrentMonthYear()
+
+  useEffect(() => {
+    if (!loading) checkAndNotify(morosos.length)
+  }, [loading, morosos.length])
 
   return (
     <div className="px-4 pt-6 pb-4 max-w-2xl mx-auto">
